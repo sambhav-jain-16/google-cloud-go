@@ -286,47 +286,8 @@ func (d *Downloader) WaitAndClose() ([]DownloadOutput, error) {
 	}
 }
 
-// sendInputsToWorkChan polls the inputs slice until d.done.
-// It will send all items in inputs to the d.work chan.
-// Once it receives from d.done, it drains the remaining items in the inputs
-// (sending them to d.work) and then closes the d.work chan.
-func (d *Downloader) sendInputsToWorkChan() {
-	for {
-		select {
-		case <-d.doneReceivingInputs:
-			d.drainInput()
-			close(d.work)
-			return
-		default:
-			d.drainInput()
-		}
-	}
-}
-
-// drainInput consumes everything in the inputs slice and sends it to the work chan.
-// It will block if there are not enough workers to consume every input, until all
-// inputs are received on the work chan(ie. they're dispatched to an available worker).
-func (d *Downloader) drainInput() {
-	for {
-		d.inputsMu.Lock()
-		if len(d.inputs) < 1 {
-			d.inputsMu.Unlock()
-			return
-		}
-		input := d.inputs[0]
-		d.inputs = d.inputs[1:]
-		d.inputsMu.Unlock()
-		d.work <- &input
-	}
-}
-
 func (d *Downloader) addInput(input *DownloadObjectInput) {
-	if input.shard == 0 {
-		d.downloadsInProgress.Add(1)
-	}
-	d.inputsMu.Lock()
-	d.inputs = append(d.inputs, *input)
-	d.inputsMu.Unlock()
+	d.work <- input
 }
 
 // addNewInputs adds a slice of inputs to the downloader.
@@ -572,9 +533,6 @@ func NewDownloader(c *storage.Client, opts ...Option) (*Downloader, error) {
 		workers:             &sync.WaitGroup{},
 		downloadsInProgress: &sync.WaitGroup{},
 	}
-
-	// Start a polling routine to send work through.
-	go d.sendInputsToWorkChan()
 
 	// Start workers.
 	for i := 0; i < d.config.numWorkers; i++ {
