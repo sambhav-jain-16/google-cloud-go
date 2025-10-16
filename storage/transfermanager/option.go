@@ -106,6 +106,27 @@ func (sie skipIfExists) apply(tm *transferManagerConfig) {
 	tm.skipIfExists = true
 }
 
+// WithWorkChannelBuffer returns a TransferManagerOption that specifies the buffer
+// size for the internal work channel. This determines how many download requests
+// can be queued before calls to DownloadObject block.
+//
+// A larger buffer allows for better burst handling but uses more memory.
+// A smaller buffer reduces memory usage but may cause blocking under load.
+//
+// The default is 1000. Setting this to 0 creates an unbuffered channel which
+// will cause DownloadObject to block until a worker is available.
+func WithWorkChannelBuffer(bufferSize int) Option {
+	return &withWorkChannelBuffer{bufferSize: bufferSize}
+}
+
+type withWorkChannelBuffer struct {
+	bufferSize int
+}
+
+func (wwcb withWorkChannelBuffer) apply(tm *transferManagerConfig) {
+	tm.workChannelBuffer = wwcb.bufferSize
+}
+
 type transferManagerConfig struct {
 	// Workers in thread pool; default numCPU/2 based on previous benchmarks?
 	numWorkers int
@@ -126,13 +147,18 @@ type transferManagerConfig struct {
 	// If true, files that already exist in the local directory will not be
 	// downloaded.
 	skipIfExists bool
+
+	// Buffer size for the work channel. Determines how many download requests
+	// can be queued before blocking. Default is 1000.
+	workChannelBuffer int
 }
 
 func defaultTransferManagerConfig() *transferManagerConfig {
 	return &transferManagerConfig{
-		numWorkers:          runtime.NumCPU() / 2,
-		partSize:            32 * 1024 * 1024, // 32 MiB
-		perOperationTimeout: 0,                // no timeout
+		numWorkers:        runtime.NumCPU() / 2,
+		partSize:          32 * 1024 * 1024, // 32 MiB
+		perOperationTimeout: 0,              // no timeout
+		workChannelBuffer: 1000,             // reasonable default
 	}
 }
 
